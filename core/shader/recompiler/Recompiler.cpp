@@ -207,10 +207,10 @@ std::uint32_t NarrowReadFirstLaneExchangeBytes(const RecompileRequest& request, 
     return static_cast<std::uint32_t>((threads + waves) * 4u);
 }
 
-std::uint32_t NarrowWaveExchangeBytes(const RecompileRequest& request, std::uint64_t threads, bool computeDerivatives) {
+std::uint32_t NarrowWaveExchangeBytes(const RecompileRequest& request, std::uint64_t threads) {
     const auto waveSize = request.context.waveSize;
     const auto subgroupSize = request.target.subgroupSize;
-    if (computeDerivatives || (waveSize != 32u && waveSize != 64u) || subgroupSize <= 1u || subgroupSize >= 32u) return 0u;
+    if ((waveSize != 32u && waveSize != 64u) || subgroupSize <= 1u || subgroupSize >= 32u) return 0u;
     return threads > subgroupSize && threads <= waveSize ? 64u * 4u : 0u;
 }
 std::uint32_t OrderedLdsScratchBytes(const RecompileRequest& request, const ShaderWorkgroupInputInfo& workgroup, bool computeDerivatives, bool hasOrderedExchange) {
@@ -535,7 +535,7 @@ IrProgram PrepareResourceProgram(const RecompileRequest& request, ShaderPreparat
         }
     }
     const auto invocations = inputInfo.compute == nullptr ? 0u : WorkgroupInvocations(program, *inputInfo.compute, computeDerivatives);
-    const auto exchangeBytes = (liveReadFirstLane ? NarrowReadFirstLaneExchangeBytes(request, invocations) : 0u) + NarrowWaveExchangeBytes(request, invocations, computeDerivatives) + (inputInfo.compute == nullptr ? 0u : OrderedLdsScratchBytes(request, *inputInfo.compute, computeDerivatives, hasOrderedExchange));
+    const auto exchangeBytes = (liveReadFirstLane ? NarrowReadFirstLaneExchangeBytes(request, invocations) : 0u) + NarrowWaveExchangeBytes(request, invocations) + (inputInfo.compute == nullptr ? 0u : OrderedLdsScratchBytes(request, *inputInfo.compute, computeDerivatives, hasOrderedExchange));
     const auto spannedBytes = inputInfo.compute != nullptr ? SpannedWaveWorkgroupBytes(request, *inputInfo.compute, computeDerivatives, liveSpannedBallot, liveSpannedShuffle, !hasSplitBlocker) : 0u;
     const auto reservedWorkgroupBytes = exchangeBytes + spannedBytes;
     if (translateOptions.sharedMemoryBytes == 0u && reservedWorkgroupBytes != 0u && DeviceMemoryLdsBytes(request, reservedWorkgroupBytes) != 0u) {
