@@ -381,6 +381,7 @@ int main(int argc, char** argv) {
                 else if (argument == "--point") coverage = "point";
                 else if (argument == "--mirrored") coverage = "mirrored";
                 else if (argument == "--descriptor-controls") coverage = "descriptor-controls";
+                else if (argument == "--anisotropic") coverage = "anisotropic";
                 else Require(false, "image sample unnormalized: unexpected argument");
             }
         }
@@ -417,7 +418,7 @@ int main(int argc, char** argv) {
         fromLevelOne[3] |= 1u << 12u;
         const bool driverSamplesUnnormalizedAboveMipZero = device->DeviceName().find("llvmpipe") == std::string::npos;
         const auto offsetCoordinates = OffsetCoordinates();
-        if (coverage != "descriptor-controls") for (const auto& sampler : Samplers) {
+        if (coverage != "descriptor-controls" && coverage != "anisotropic") for (const auto& sampler : Samplers) {
             const bool mirrored = ((ClampMode(sampler, 0u) | ClampMode(sampler, 1u)) & 1u) != 0u;
             if (coverage == "mirrored" ? !mirrored : mirrored || sampler.linear != (coverage == "bilinear")) continue;
             const auto singleSamples = Run(*device, target, Plain, single, sampler.words, coordinates);
@@ -452,7 +453,7 @@ int main(int argc, char** argv) {
             {"4x anisotropic point mirror on X and Y, point mips", {0x00008489u, 0x00fff000u, 0x04a00000u, 0u}, false, true},
             {"2x anisotropic point clamp-to-border, transparent black", {0x000082b6u, 0x00fff000u, 0x04a00000u, 0u}, false, true},
         }};
-        for (const auto& sampler : AnisotropicSamplers) {
+        if (coverage == "anisotropic") for (const auto& sampler : AnisotropicSamplers) {
             Check(LevelZero, sampler, {0u}, "1-level image", coordinates, Run(*device, target, LevelZero, single, sampler.words, coordinates));
             Check(LevelZero, sampler, {0u}, "4-level view", coordinates, Run(*device, target, LevelZero, chain, sampler.words, coordinates));
             Check(Offsets, sampler, {0u}, "1-level image", offsetCoordinates, Run(*device, target, Offsets, single, sampler.words, offsetCoordinates));
