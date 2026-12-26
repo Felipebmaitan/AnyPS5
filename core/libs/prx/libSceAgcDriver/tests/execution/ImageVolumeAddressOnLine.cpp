@@ -69,6 +69,12 @@ alignas(256) constexpr std::array<std::uint32_t, 22> ExplicitLodCode{
     0x80000d01, 0xe0701028, 0x80000e01, 0xe070102c, 0x80000f01, 0xbf810000,
 };
 
+alignas(256) constexpr auto BiasCode = [] {
+    auto code = ExplicitLodCode;
+    code[10] = 0xf0940f10u;
+    return code;
+}();
+
 alignas(256) constexpr std::array<std::uint32_t, 22> MipLoadCode{
     0x34020087, 0xe0301000, 0x80000201, 0xe0301004, 0x80000301, 0xe0301008, 0x80000401, 0xe030100c,
     0x80000501, 0xbf8c3f70, 0xf0041f10, 0x00011402, 0xbf8c3f70, 0xe0701040, 0x80001401, 0xe0701044,
@@ -318,6 +324,28 @@ void CheckGradientAndOffset(AgcDriver::VulkanDevice& device, const ShaderRecompi
     }
 }
 
+void CheckBias(AgcDriver::VulkanDevice& device, const ShaderRecompiler::SpirvTarget& target) {
+    const auto texture = MipChainDescriptor();
+    FillMipChain(texture);
+    const bool derivatives = std::ranges::find(target.supportedCapabilities, static_cast<std::uint32_t>(spv::CapabilityComputeDerivativeGroupLinearKHR)) != target.supportedCapabilities.end();
+    constexpr std::array<std::int32_t, 4> biases{0, 1, -1, 1};
+    const auto texelStep = [](std::uint32_t tid) { return 1u << (tid / 16u); };
+    const auto advance = [&](std::uint32_t tid) { return ((tid / 8u) & 1u) != 0u ? (tid >> 1u) & 1u : tid & 1u; };
+    Buffer.fill(0xdeadbeefu);
+    for (std::uint32_t tid = 0; tid < Threads; ++tid) {
+        const auto u = (static_cast<float>(advance(tid) * texelStep(tid)) + 0.5f) / static_cast<float>(Size);
+        const std::array<float, 4> inputs{static_cast<float>(biases[(tid / 4u) % biases.size()]), u, static_cast<float>(tid & 1u) * 8.0f, static_cast<float>((tid >> 1u) & 1u) * -4.0f};
+        std::transform(inputs.begin(), inputs.end(), &Buffer[tid * Words], Bits);
+    }
+    Run(device, target, BiasCode, texture);
+    for (std::uint32_t tid = 0; tid < Threads; ++tid) {
+        const auto bias = biases[(tid / 4u) % biases.size()];
+        const auto level = derivatives ? static_cast<std::uint32_t>(std::clamp(std::countr_zero(texelStep(tid)) + bias, 0, static_cast<std::int32_t>(MipLevels) - 1)) : 0u;
+        const std::array<std::uint32_t, 4> texel{LevelMarker(level), ((advance(tid) * texelStep(tid)) >> level) * 16u, 0u, 255u};
+        Expect(tid, SampleResult, texel, "image_sample_b 3d on a 1D texture with bias " + std::to_string(bias) + " and u advancing " + std::to_string(texelStep(tid)) + " texels in the quad");
+    }
+}
+
 void CheckMipLoad(AgcDriver::VulkanDevice& device, const ShaderRecompiler::SpirvTarget& target) {
     const auto texture = MipChainDescriptor();
     FillMipChain(texture);
@@ -378,6 +406,7 @@ int main(int argc, char** argv) {
         CheckExplicitLod(*device, target);
         CheckMipLoad(*device, target);
         CheckGradientAndOffset(*device, target);
+        CheckBias(*device, target);
         std::puts("image volume address on line tests passed");
         return 0;
     } catch (const std::exception& error) {
